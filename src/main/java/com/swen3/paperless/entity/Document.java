@@ -36,6 +36,10 @@ public class Document {
     @Column(nullable = false)
     private DocumentStatus status;
 
+    // AI-generated summary of the document
+    @Column(columnDefinition = "TEXT")
+    private String summary;
+
     // Each document can belong to one category
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
@@ -124,5 +128,15 @@ public class Document {
     // Assign or update the document category
     public void setCategory(Category category) {
         this.category = category;
+    }
+
+    // Get the AI-generated document summary
+    public String getSummary() {
+        return summary;
+    }
+
+    // Update the AI-generated document summary
+    public void setSummary(String summary) {
+        this.summary = summary;
     }
 }

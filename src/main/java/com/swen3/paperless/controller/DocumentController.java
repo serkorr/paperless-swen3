@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
 import java.net.URI;
@@ -20,6 +21,9 @@ import java.util.NoSuchElementException;
 public class DocumentController {
 
     private final DocumentService documentService;
+
+    @Value("${genai.internal.token:}")
+    private String genAiInternalToken;
 
     // Inject the service through the constructor
     public DocumentController(DocumentService documentService) {
@@ -61,6 +65,31 @@ public class DocumentController {
     @GetMapping("/{id}")
     public DocumentResponse getDocumentById(@PathVariable Long id) {
         return documentService.getDocumentById(id);
+    }
+
+    // Save summaries only when the internal service token is valid.
+    @PutMapping("/{id}/summary")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveSummary(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Internal-Token", required = false) String token,
+            @RequestBody SummaryRequest request) {
+
+        // Reject requests when the token is missing or incorrect.
+        if (genAiInternalToken == null
+                || genAiInternalToken.isBlank()
+                || !genAiInternalToken.equals(token)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Invalid internal service token"
+            );
+        }
+
+        documentService.saveSummary(id, request.summary());
+    }
+
+    // Request body containing the AI-generated summary.
+    public record SummaryRequest(String summary) {
     }
 
     // Update an existing document

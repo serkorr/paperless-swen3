@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -37,6 +38,7 @@ class DocumentControllerTest {
                 "stored-notes.pdf",
                 LocalDateTime.of(2026, 10, 8, 12, 0),
                 DocumentStatus.UPLOADED,
+                null,
                 null
         );
     }
@@ -61,8 +63,8 @@ class DocumentControllerTest {
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals(expected, response.getBody());
         assertEquals(
-                "/api/documents/1",
-                response.getHeaders().getLocation().toString()
+                URI.create("/api/documents/1"),
+                response.getHeaders().getLocation()
         );
 
         verify(documentService).createDocument(request);
@@ -133,6 +135,7 @@ class DocumentControllerTest {
                 "stored-updated.pdf",
                 LocalDateTime.of(2026, 10, 8, 12, 0),
                 DocumentStatus.UPLOADED,
+                null,
                 null
         );
 
@@ -189,7 +192,8 @@ class DocumentControllerTest {
                 "stored-notes.pdf",
                 LocalDateTime.of(2026, 10, 8, 12, 0),
                 DocumentStatus.UPLOADED,
-                categoryId
+                categoryId,
+                null
         );
 
         when(documentService.assignCategory(documentId, categoryId))

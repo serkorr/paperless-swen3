@@ -1,4 +1,3 @@
-
 package com.swen3.paperless.dto;
 
 import com.swen3.paperless.entity.DocumentStatus;
@@ -24,7 +23,10 @@ public record DocumentResponse(
         DocumentStatus status,
 
         // ID of the assigned category, or null if none
-        Long categoryId
+        Long categoryId,
+
+        // AI-generated summary, or null if not generated yet
+        String summary
 
 ) {
 }

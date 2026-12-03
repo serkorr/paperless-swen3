@@ -150,6 +150,25 @@ public class DocumentService {
         return DocumentMapper.toResponse(document);
     }
 
+    // Save the AI-generated summary for an existing document.
+    @Transactional
+    public void saveSummary(Long documentId, String summary) {
+
+        // Reject empty summaries.
+        if (summary == null || summary.isBlank()) {
+            throw new IllegalArgumentException("Document summary must not be empty");
+        }
+
+        // Find the document or report that it does not exist.
+        Document document = findDocumentOrThrow(documentId);
+
+        // Update the summary stored in PostgreSQL.
+        document.setSummary(summary);
+        documentRepository.save(document);
+
+        logger.info("AI summary saved for document ID: {}", documentId);
+    }
+
     // Update metadata without changing the ID or upload timestamp.
     @Transactional
     public DocumentResponse updateDocument(Long id, DocumentRequest request) {

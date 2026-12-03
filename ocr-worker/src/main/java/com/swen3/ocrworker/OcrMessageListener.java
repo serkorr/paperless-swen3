@@ -78,5 +78,17 @@ public class OcrMessageListener {
                 "OCR result sent for indexing, document ID: {}",
                 documentId
         );
+
+        // Send the extracted text to the GenAI worker for summarization.
+        rabbitTemplate.convertAndSend(
+                "",
+                "paperless.genai.queue",
+                indexingMessage
+        );
+
+        logger.info(
+                "OCR result sent for AI summarization, document ID: {}",
+                documentId
+        );
     }
 }

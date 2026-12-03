@@ -1,3 +1,4 @@
+
 services:
   rabbitmq:
     image: rabbitmq:4-management
@@ -17,12 +18,11 @@ services:
 
     # Check whether RabbitMQ is running and responding.
     healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
-      timeout: 5s
+      timeout: 15s
       retries: 5
-      start_period: 10s
-
+      start_period: 15s
 
   postgres:
     image: postgres:17
@@ -74,8 +74,11 @@ services:
       ELASTICSEARCH_URL: http://elasticsearch:9200
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
 
+      # Internal authentication for GenAI summary updates
+      GENAI_INTERNAL_TOKEN: ${GENAI_INTERNAL_TOKEN:?Set GENAI_INTERNAL_TOKEN in .env}
+
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:8080:8080"
 
     # Store uploaded PDF files outside the backend container.
     volumes:
@@ -148,7 +151,7 @@ services:
     volumes:
       - minio_data:/data
 
-    # Consume OCR results and index them in Elasticsearch.
+  # Consume OCR results and index them in Elasticsearch.
   indexing-worker:
     build:
       context: ./indexing-worker
@@ -168,6 +171,33 @@ services:
       elasticsearch:
         condition: service_started
 
+  # Generate AI summaries from OCR results.
+  genai-worker:
+    build:
+      context: ./genai-worker
+      dockerfile: Dockerfile
+    container_name: paperless-genai-worker
+    restart: unless-stopped
+
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: paperless
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+
+      # Gemini API key
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+
+      # Backend API connection
+      BACKEND_URL: http://backend:8080
+
+      # Internal authentication for GenAI summary updates
+      GENAI_INTERNAL_TOKEN: ${GENAI_INTERNAL_TOKEN:?Set GENAI_INTERNAL_TOKEN in .env}
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_started
 
   # Search engine for indexed OCR text.
   elasticsearch:

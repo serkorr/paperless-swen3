@@ -33,7 +33,8 @@ public final class DocumentMapper {
                 document.getStoredFilename(),
                 document.getUploadedAt(),
                 document.getStatus(),
-                categoryId
+                categoryId,
+                document.getSummary()
         );
     }
 }

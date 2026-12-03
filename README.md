@@ -4,7 +4,7 @@ Semester project for Software Engineering 3 Labor (SWEN3).
 
 ## Project Overview
 
-Paperless is a document management system developed using Java, Spring Boot, PostgreSQL, React, TypeScript, and Docker.
+Paperless is a document management system built with Java, Spring Boot, PostgreSQL, React, TypeScript, RabbitMQ, Docker, and Google Gemini. It also includes a React Native + Expo smartphone application.
 
 The project is implemented incrementally across six sprints.
 
@@ -13,6 +13,10 @@ The project is implemented incrementally across six sprints.
 **Sprint 2** introduces a web frontend built with React and TypeScript, served by Nginx in a separate Docker container. The frontend communicates with the Spring Boot backend through REST API endpoints.
 
 **Sprint 3** introduces RabbitMQ messaging, a separate OCR Worker, real PDF uploads, and error handling.
+
+**Sprint 4** adds OCR text extraction with Tesseract and Ghostscript, Elasticsearch indexing, and full-text search.
+
+**Sprint 5** adds a GenAI Worker, Google Gemini summarization, PostgreSQL summary persistence, a failed-message queue, and an iOS-tested React Native + Expo application.
 
 ## Technologies
 
@@ -33,6 +37,19 @@ The project is implemented incrementally across six sprints.
 - Vite
 - React Router
 - Nginx
+
+### Mobile Application
+
+- React Native
+- Expo / Expo Go
+- TypeScript
+- iPhone (iOS) testing
+
+### Generative AI
+
+- Google Gemini API (`gemini-3-flash-preview` during Sprint 5 testing)
+- Separate Spring Boot GenAI Worker
+- Protected internal REST endpoint for saving summaries
 
 ### Infrastructure
 
@@ -55,7 +72,7 @@ The project is implemented incrementally across six sprints.
 - Run the backend and PostgreSQL using Docker Compose
 - Automated unit tests with mocked repositories
 
-**Note:** Sprint 1 focused on document metadata management. PDF uploads and asynchronous OCR messaging were introduced in Sprint 3. Actual OCR processing and full-text search were implemented in Sprint 4. AI summarization is planned for Sprint 5.
+**Note:** Sprint 1 focused on document metadata management. PDF uploads and asynchronous OCR messaging were introduced in Sprint 3. Actual OCR processing and full-text search were implemented in Sprint 4. AI summarization was added in Sprint 5.
 
 ## Sprint 2 Features
 
@@ -74,6 +91,7 @@ The project is implemented incrementally across six sprints.
 - Run frontend, backend, and PostgreSQL as separate Docker Compose services
 
 **Note:** Sprint 2 initially focused on document metadata management. PDF uploads were introduced in Sprint 3 and integrated into the React frontend in Sprint 4.
+
 ## Sprint 3 Features
 
 Sprint 3 introduces asynchronous messaging with RabbitMQ and real PDF file uploads.
@@ -145,14 +163,67 @@ Sprint 4 introduces actual OCR processing, MinIO object storage, and Elasticsear
 - Searched for `Hello` and found `HelloWorld.pdf` in the results.
 - All 42 backend automated tests passed with the required local environment configuration.
 
+## Sprint 5 Features
+
+Sprint 5 integrates generative AI into the OCR processing pipeline and introduces a working smartphone application.
+
+### Gemini AI Summarization
+
+- Added a dedicated `genai-worker/` Spring Boot service to Docker Compose.
+- The OCR Worker publishes extracted text to both `paperless.indexing.queue` and `paperless.genai.queue`.
+- The GenAI Worker consumes `documentId:extractedText` messages from `paperless.genai.queue`.
+- Google Gemini generates a short document summary from the extracted OCR text.
+- The worker sends the summary to `PUT /api/documents/{id}/summary` on the Spring Boot backend.
+- The backend stores the generated summary in the `documents` table in PostgreSQL (a nullable `TEXT` column).
+- `GET /api/documents` and `GET /api/documents/{id}` include the `summary` field; documents without a generated summary return `null`.
+
+### Internal API Authentication
+
+- Summary updates require the `X-Internal-Token` HTTP header.
+- The backend and the GenAI Worker read the same `GENAI_INTERNAL_TOKEN` environment variable.
+- A missing or incorrect token returns HTTP `401 Unauthorized`.
+- The endpoint also returns HTTP `404 Not Found` when a correctly authenticated request refers to a nonexistent document.
+- Do not expose the shared token in the React or mobile frontend.
+
+### Error Handling and Logging
+
+- Invalid GenAI messages and errors during summarization or backend updates are caught and logged.
+- Failed messages are sent to the durable `paperless.genai.failed.queue` for later inspection.
+- Critical steps (summarization started, summary generated, summary saved, failure) are logged by document ID; the GenAI Worker does not log the document text or generated summary.
+- The failed queue currently requires **manual inspection or replay**. Automatic retries and publisher-confirm-based delivery guarantees are **not implemented**.
+- A deliberately malformed message was tested: it was moved from `paperless.genai.queue` to `paperless.genai.failed.queue`, and the failure appeared in the worker logs.
+
+### Smartphone Application
+
+- Created `mobile-app/` using React Native, TypeScript, and Expo.
+- Tested the application on a real iPhone through Expo Go.
+- The app fetches document information from the Spring Boot REST API.
+- The document list displays titles, filenames, and Gemini-generated summaries.
+- Documents without summaries display a placeholder message.
+- Added loading/error indicators and pull-to-refresh to reload the document list.
+- Basic Gemini Markdown markers such as `**bold**` are removed for plain-text display.
+
+### Sprint 5 End-to-End Verification
+
+- Successfully ran `docker compose build` for all five buildable application services.
+- Successfully started all nine containers using `docker compose up -d`.
+- Uploaded an actual text-based PDF (`Hello_2`, document ID `13`) through the React web frontend.
+- Confirmed in worker logs that Gemini generated the summary and the backend saved it.
+- Confirmed that the backend returned the stored summary: `The document consists of a single greeting: "**Hello**."`
+- Confirmed that the same summary appeared in the iPhone app.
+- Tested the summary endpoint without a token (`401`) and with a valid token for a nonexistent document (`404`).
+- Verified that `npx tsc --noEmit` completed successfully for the mobile app.
+- **Automated backend tests have not yet been rerun as a complete suite after the Sprint 5 changes.** Earlier Sprint 4 verification passed 42 tests with the required local environment variables.
+
 ## Project Setup
 
 ### Requirements
 
 - Docker Desktop
 - Docker Compose
+- A Google Gemini API key (for AI summaries)
 
-Java, Maven, and Node.js are not required on the host when running the project with Docker Compose.
+Java, Maven, and Node.js are not required on the host when running the Docker Compose services. **Node.js and npm are required separately for running the Expo mobile app.**
 
 ### Environment Configuration
 
@@ -164,11 +235,13 @@ Add the following environment variables:
 POSTGRES_PASSWORD=replace_with_your_secure_password
 RABBITMQ_PASSWORD=replace_with_your_secure_password
 MINIO_PASSWORD=replace_with_your_secure_password
+GEMINI_API_KEY=replace_with_your_google_gemini_api_key
+GENAI_INTERNAL_TOKEN=replace_with_a_long_random_shared_secret
 ```
 
-Replace all three example values with your own secure passwords.
+Replace all example values with your own credentials and secrets. Obtain `GEMINI_API_KEY` from Google AI Studio. Use a separate, long, randomly generated secret for `GENAI_INTERNAL_TOKEN`.
 
-The Docker Compose configuration uses these variables to configure PostgreSQL, RabbitMQ, the backend, and the OCR Worker.
+Docker Compose passes the required values to PostgreSQL, RabbitMQ, the backend, OCR Worker, and GenAI Worker. Both the backend and GenAI Worker use `GENAI_INTERNAL_TOKEN` to authenticate summary updates.
 
 **Do not commit the `.env` file to Git.** It is excluded using `.gitignore`.
 
@@ -180,7 +253,7 @@ Open a terminal in the project root and run:
 docker compose up -d --build
 ```
 
-This command builds and starts eight Docker Compose services:
+This command builds and starts nine Docker Compose services:
 
 - PostgreSQL database
 - RabbitMQ message broker
@@ -188,6 +261,7 @@ This command builds and starts eight Docker Compose services:
 - React frontend served by Nginx
 - OCR Worker
 - Indexing Worker
+- GenAI Worker
 - Elasticsearch
 - MinIO-compatible object storage (SILO)
 
@@ -209,19 +283,26 @@ The application will be available at:
 
 The frontend is served by Nginx on port 80. Requests beginning with `/api/` are forwarded to the Spring Boot backend.
 
-The backend is also accessible directly at http://localhost:8080/.
+The backend is published on port `8080`. **The current development `docker-compose.yml` binds this port to the development computer's Wi-Fi IP (`192.168.0.225`) rather than `127.0.0.1`.** Change the `backend` service's `ports` binding to your own computer's current LAN IP before starting the stack on another machine. To use the backend only on the host computer, change that binding back to `127.0.0.1:8080:8080`. The Nginx-hosted web frontend remains available at `http://localhost/` on the host computer.
+
+The mobile application also contains a development API URL in `mobile-app/App.tsx`; update it to match the host computer's reachable LAN IP and port. The iPhone must be able to access that address on the same trusted local network. An Expo tunnel serves JavaScript bundles but **does not tunnel the Spring Boot backend**.
+
+**Security:** The document-listing API is not protected by end-user login. Only expose the backend on a trusted private network for development, not on the public internet. The internal token protects the summary-update endpoint only.
 
 RabbitMQ uses port 5672 for messaging and port 15672 for its management interface.
 
 PostgreSQL is exposed to the host on port 5433.
 
-### OCR Worker Logs
-
-To view OCR Worker logs:
+### Worker Logs and RabbitMQ Queues
 
 ```bash
-docker compose logs ocr-worker --tail=30
+docker compose logs --tail=30 ocr-worker
+docker compose logs --tail=30 indexing-worker
+docker compose logs --tail=30 genai-worker
+docker exec paperless-rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged
 ```
+
+The GenAI Worker uses `paperless.genai.queue` and `paperless.genai.failed.queue`. Failed messages are retained for manual investigation; they are not automatically retried.
 
 ### Stop the Application
 
@@ -229,7 +310,45 @@ docker compose logs ocr-worker --tail=30
 docker compose down
 ```
 
-The PostgreSQL data volume is retained when using this command.
+Docker Compose named volumes are retained when using this command. **Do not run `docker compose down -v` unless you deliberately want to delete persisted data.**
+
+## Mobile App Development
+
+The iOS-tested Expo project is located in `mobile-app/` and is **not** started by Docker Compose.
+
+### Prerequisites
+
+- Node.js and npm
+- Expo Go installed on an iPhone (or another compatible development device)
+- An Expo account if required by Expo Go / Expo CLI
+- A running Spring Boot backend reachable from the phone
+
+### Run the Mobile App
+
+From the project root:
+
+```bash
+cd mobile-app
+npm install
+npx expo start
+```
+
+Scan the QR code using the device's camera / Expo Go. If local Expo discovery fails, stop the Expo server and try:
+
+```bash
+npx expo start --tunnel
+```
+
+Expo Go may require signing in to Expo Go and the CLI (`npx expo login`). The iPhone and the computer must be able to reach the backend through the local network even when Expo uses tunnel mode.
+
+### Verify TypeScript
+
+```bash
+cd mobile-app
+npx tsc --noEmit
+```
+
+**Mobile API address:** The development app currently uses `http://192.168.0.225:8080/api/documents` in `mobile-app/App.tsx`. Update this value if the computer's IP address changes. Do not use `localhost` as the backend host on a physical phone.
 
 ## Frontend Development
 
@@ -286,7 +405,7 @@ The Spring Boot application context test requires PostgreSQL to be running. When
 
 These variables can be loaded from the local `.env` file into the terminal environment before running Maven. Docker Compose reads `.env` automatically, but Maven does not.
 
-All 42 backend tests passed with the required environment configuration.
+At the end of Sprint 4, all 42 backend tests passed with the required environment configuration. During Sprint 5, Maven compilation was checked with `-DskipTests`; the complete backend test suite still needs to be rerun before final submission.
 
 Unit tests for services and controllers use Mockito.
 
@@ -300,7 +419,7 @@ Sprint 3 includes automated tests for PDF uploads, including:
 - Publishing OCR requests after successful transactions
 - Deleting uploaded PDFs after transaction rollback
 
-**Test results:** 42 tests passed, 0 failures, 0 errors, 0 skipped.
+**Sprint 3/4 recorded test results:** 42 tests passed, 0 failures, 0 errors, 0 skipped. The full Sprint 5 regression result is still pending.
 
 ## Code Coverage
 
@@ -324,14 +443,12 @@ Examples include University, Invoices, and Work.
 
 ## Future Development
 
-Sprints 1–4 have been completed.
-
-Sprint 4 includes OCR processing with Tesseract and Ghostscript, MinIO-compatible object storage, Elasticsearch indexing, and document search through the React frontend.
+Sprints 1–4 have been completed. Sprint 5 has a working Gemini summarization pipeline and a tested iPhone application; final regression testing and submission preparation remain.
 
 The remaining development roadmap is:
 
-- **Sprint 5:** Generative AI and mobile application
-- **Sprint 6:** Integration testing and batch processing
+- **Sprint 5 finishing work:** Regression testing, additional negative-path testing, review of failed-message delivery/retry behavior, and final documentation.
+- **Sprint 6:** Integration testing and scheduled XML batch processing.
 
 ## Repository
 
@@ -342,3 +459,4 @@ The remaining development roadmap is:
 - Sprint 2: `sprint-2-frontend`
 - Sprint 3: `sprint-3-rabbitmq`
 - Sprint 4: `sprint-4-ocr-minio-elasticsearch`
+- Sprint 5: `sprint-5-genai-mobile`
